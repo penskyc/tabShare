@@ -852,14 +852,29 @@ function setClip(moved) { // bars are counted as played, so a repeated bar has i
   $('from').value = a;
   $('to').value = b;
   clip = { a: song.bars[a - 1].t, b: song.bars[b - 1].end, name: `bars ${a}-${b}` };
-  const s = clip.b - clip.a;
-  $('length').textContent = `${s.toFixed(1)} seconds${s > 180 ? '. Reels can be up to 3 minutes.' : ''}`;
+  const s = clip.b - clip.a + introFor(clip);
+  $('length').textContent = `${s.toFixed(1)} seconds with the opening zoom${s > 180 ? '. Reels can be up to 3 minutes.' : ''}`;
   if (source?.loop) seek(where());
 }
 $('from').onchange = () => setClip('a');
 $('to').onchange = () => setClip('b');
 
 // ---------- Saving a clip. Frames are drawn one by one rather than recorded, so a slow computer still makes a smooth video. ----------
+// Every video opens on the whole bass, in silence, then zooms in as the first note arrives (the camera path does that by
+// itself when nothing is due). A clip that starts with a rest already has some of that silence.
+const INTRO = 3;
+const heldOrLater = a => song.onsets.map(o => ({ ...o, notes: o.notes.filter(n => n.t >= a - 0.004 || n.end > a + 0.05) })).filter(o => o.notes.length);
+function introFor({ a, b }) {
+  const first = heldOrLater(a)[0];
+  return first && first.t < b ? Math.max(0, INTRO - Math.max(0, first.t - a)) : 0;
+}
+/** The song from `a` on, starting `intro` seconds in: nothing before the clip shows. */
+function fromClip({ a }, intro) {
+  const at = t => Math.max(0, t - a) + intro, onsets = heldOrLater(a).map(o => ({ t: at(o.t), notes: o.notes.map(n => ({ ...n, t: at(n.t), end: at(n.end) })) }));
+  const k = song.bars.findIndex(b => b.end > a + 0.004), bars = song.bars.slice(k).map(b => ({ ...b, t: at(b.t), end: at(b.end) }));
+  bars[0].section ||= song.bars.slice(0, k).findLast(b => b.section)?.section;
+  return { ...song, onsets, notes: onsets.flatMap(o => o.notes), bars, length: at(song.length) };
+}
 let cancelled = false;
 $('save').onclick = async () => {
   if (exporting) { cancelled = true; return; }
@@ -869,7 +884,7 @@ $('save').onclick = async () => {
   $('save').textContent = 'Cancel';
   $('bar').hidden = false;
   $('play').disabled = $('track').disabled = $('from').disabled = $('to').disabled = true;
-  const FPS = 30, { a, b, name } = clip, frames = Math.round((b - a) * FPS), output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
+  const FPS = 30, { a, b, name } = clip, full = song, intro = introFor(clip), frames = Math.round((intro + b - a) * FPS), output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
   try {
     const picture = { codec: 'avc', bitrate: 12e6 }, voice = { codec: 'aac', bitrate: 192e3 };
     if (!await MB.canEncodeVideo('avc', { width: W, height: H, bitrate: 12e6 }) || !await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: RATE, bitrate: 192e3 }))
@@ -878,14 +893,15 @@ $('save').onclick = async () => {
     output.addVideoTrack(video, { frameRate: FPS });
     output.addAudioTrack(track);
     await output.start();
-    const count = Math.round(frames / FPS * RATE), part = new AudioBuffer({ numberOfChannels: 2, length: count, sampleRate: RATE }), from = Math.round(a * RATE);
+    const quiet = Math.round(intro * RATE), count = Math.round(frames / FPS * RATE) - quiet, part = new AudioBuffer({ numberOfChannels: 2, length: quiet + count, sampleRate: RATE }), from = Math.round(a * RATE);
     for (let c = 0; c < 2; c++) {
       const data = sound.getChannelData(Math.min(c, sound.numberOfChannels - 1)).slice(from, from + count), into = part.getChannelData(c);
-      for (let i = 0; i < data.length; i++) into[i] = data[i] * Math.min(1, i / 240, (count - i) / (0.12 * RATE)); // no clicks at the cuts
+      for (let i = 0; i < data.length; i++) into[quiet + i] = data[i] * Math.min(1, i / 240, (count - i) / (0.12 * RATE)); // no clicks at the cuts
     }
+    if (intro) prepare(fromClip(clip, intro)); // `full` comes back below
     const pictures = async () => {
       for (let i = 0; i < frames && !cancelled; i++) {
-        draw(a + i / FPS);
+        draw((intro ? 0 : a) + i / FPS);
         await video.add(i / FPS, 1 / FPS);
         if (i % 10 === 0) { $('bar').value = i / frames; say(`Saving ${name}: ${Math.round(i / frames * 100)}%`); await new Promise(r => setTimeout(r)); }
       }
@@ -902,6 +918,7 @@ $('save').onclick = async () => {
     console.error(error);
     say(`The video was not saved. ${error.message}`, true);
   } finally {
+    song = full;
     exporting = false;
     position = a;
     if (waiting) openTab(waiting);
