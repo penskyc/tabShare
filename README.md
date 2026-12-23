@@ -12,6 +12,7 @@ rig in the same room. Think Songsterr / Guitar Pro, multiplayer, on your own ser
   to the bars.
 - **Practice tools:** speed trainer, metronome, count-in, loops, zoom, a chromatic **tuner**, and a **fretboard** that
   shows scales/arpeggios in any tuning or lights up the notes a track is playing.
+- **Reel mode:** turns the bass part of a tab into an animated vertical video (MP4) for Instagram.
 - **Video & voice call:** peer-to-peer (good for 4–5 people), screen share, pop-out split screen, picture-in-picture,
   chat with link previews.
 - **Amp rig:** play guitar or bass through [Neural Amp Modeler](https://www.neuralampmodeler.com/) captures (local
