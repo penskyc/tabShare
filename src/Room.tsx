@@ -20,6 +20,7 @@ import { Fretboard } from './Fretboard';
 import { Practice } from './Practice';
 import { Drums } from './Drums';
 import { Browser } from './Browser';
+import { Reel } from './Reel';
 import { arrowStep, step } from './barNav';
 import { lightOnly, setSoundBank, SOUND_BANKS, useSoundBank, type SoundBankId } from './soundfont';
 import { setScoreDark, useScoreDark } from './scoreTheme';
@@ -29,7 +30,9 @@ import { StemPlayer, stemGain } from './stemPlayer';
 import { StemMixer, StemsPanel } from './Stems';
 
 const PLAYING = 1; // alphaTab.synth.PlayerState.Playing
-type Mode = 'tab' | 'practice' | 'drums' | 'browser';
+type Mode = 'tab' | 'practice' | 'drums' | 'browser' | 'reel';
+/** Modes with their own player: the room's tab pauses and mutes, and its transport is hidden. */
+const isSolo = (m: Mode) => m === 'practice' || m === 'drums' || m === 'reel';
 
 // Off since 2026-11: Songsterr's API answers 403 to non-browser clients. Turn back on if we get API access.
 const TAB_SEARCH = false;
@@ -166,7 +169,7 @@ export function Room({ session, profile, onLeave }: Props) {
   // Browser: the room's shared web page; the tab keeps playing underneath (only Practice/Drums pause it).
   const [mode, setMode] = useState<Mode>(() => {
     const m = readPref('practice.mode');
-    return m === 'practice' || m === 'drums' || m === 'browser' ? m : 'tab';
+    return m === 'practice' || m === 'drums' || m === 'browser' || m === 'reel' ? m : 'tab';
   });
   // Mounted on first visit and kept, so the page (scroll, history) is still there when you come back.
   const [browserOpened, setBrowserOpened] = useState(mode === 'browser');
@@ -534,7 +537,7 @@ export function Room({ session, profile, onLeave }: Props) {
 
   useEffect(() => {
     if (!api) return;
-    const solo = mode === 'practice' || mode === 'drums';
+    const solo = isSolo(mode);
     if (solo) api.pause();
     // Muted, not stopped: remote jam play/seek still moves the hidden tab, so coming back rejoins the jam.
     api.masterVolume = solo ? 0 : 1;
@@ -543,7 +546,7 @@ export function Room({ session, profile, onLeave }: Props) {
   // Space = play/pause; arrows = previous/next bar (← →) and row (↑ ↓). Not while typing; Practice has its own.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (mode === 'practice' || mode === 'drums') return;
+      if (isSolo(mode)) return;
       const arrow = mode === 'tab' ? arrowStep(e) : null;
       if (arrow && api && ready) {
         e.preventDefault();
@@ -1052,6 +1055,9 @@ export function Room({ session, profile, onLeave }: Props) {
             <button className={mode === 'browser' ? 'on' : ''} onClick={() => switchMode('browser')}>
               Browser
             </button>
+            <button className={mode === 'reel' ? 'on' : ''} onClick={() => switchMode('reel')}>
+              Reel
+            </button>
           </div>
         </div>
         <div className={`tab-view ${mode !== 'tab' ? 'off' : ''} ${layoutMode === LayoutMode.Horizontal ? 'horizontal' : ''}`} aria-hidden={mode !== 'tab'}>
@@ -1117,6 +1123,7 @@ export function Room({ session, profile, onLeave }: Props) {
         </div>
         {mode === 'practice' && <Practice tunerOn={showTuner} onToggleTuner={() => setShowTuner((v) => !v)} />}
         {mode === 'drums' && <Drums room={room} tunerOn={showTuner} onToggleTuner={() => setShowTuner((v) => !v)} />}
+        {mode === 'reel' && <Reel tab={tabData && currentTab ? { data: tabData.data, ext: tabData.ext, name: currentTab.title || currentTab.fileName } : null} />}
         {browserOpened && (
           <div className={`browser-wrap ${mode === 'browser' ? '' : 'off'}`} aria-hidden={mode !== 'browser'}>
             <Browser room={room} />
@@ -1125,7 +1132,7 @@ export function Room({ session, profile, onLeave }: Props) {
       </main>
       {showTuner && <Tuner rig={rig} onClose={() => setShowTuner(false)} />}
 
-      {mode !== 'practice' && mode !== 'drums' && (
+      {!isSolo(mode) && (
         <footer className="transport">
           <div className="tp-group">
             <button className="tp-btn" onClick={stop} disabled={!ready} title="Stop">

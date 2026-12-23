@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react(), alphaTab()],
   // The NAM AudioWorklet processor (src/rig/nam-processor.ts?worker&url) imports an ES module.
   worker: { format: 'es' },
+  // reel.html = Reel mode's page (src/Reel.tsx loads it in an iframe).
+  build: { rolldownOptions: { input: ['index.html', 'reel.html'] } },
   server: {
     port: 5173,
     // The desktop app is its own package; watching it locks desktop/dist on Windows and breaks electron-builder.
