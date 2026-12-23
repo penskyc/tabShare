@@ -180,6 +180,11 @@ Local `.env` (gitignored): `ADMIN_PASSWORD=devadmin`, `TONE3000_CLIENT_ID=t3k_pu
   sha512 against `latest*.yml`, creates release `vX.Y.Z` if needed and uploads with `gh` (signed in). Don't use
   electron-builder's own `--publish`: it raced itself and uploaded an installer that didn't match `latest.yml`, which
   the updater rejects. Apps update from GitHub.
+- One OS releases first? Copy the other OS's files from the previous release onto the new tag (its feed keeps saying the
+  old version), so `releases/latest/download/…` links and its updater keep working. Do it before the tag becomes Latest.
+  The other OS then builds the **same version** (no bump) and its `node release.mjs` replaces them.
+- **Windows agent, step by step:** `desktop/README.md`, "Releasing on Windows".
+- An Electron bump also changes `--runtime-version` in `build:native`, so rebuild the addons on both OSes.
 - After pulling, run `npm install` in `desktop/` before building: a build missing a new dependency packages fine but
   crashes at launch.
 

@@ -3,7 +3,9 @@
 // and checks the engine starts, reports latency, and streams processed audio into the page for the call.
 // Usage (from desktop/): node smoke.mjs [path-to-app-exe]   env: TABSHARE_URL, ADMIN_USERNAME/ADMIN_PASSWORD, NAM_FILE
 import { _electron as electron } from 'playwright-core';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const url = process.env.TABSHARE_URL ?? 'http://localhost:5173';
 const api = url.replace(':5173', ':3001');
@@ -141,6 +143,26 @@ try {
     await newIdea.getByRole('button', { name: 'Delete' }).click();
     await newIdea.getByRole('button', { name: 'Yes' }).click();
   }
+  // Reel: this OS's encoders make an MP4 of the open tab's bass part, and it downloads.
+  await page.locator('.side-tabs button', { hasText: /^Library/ }).click();
+  const tex = '\\title "Smoke" \\tempo 120\n.\n\\track "Bass" \\staff {tabs} \\instrument 33 \\tuning G2 D2 A1 E1\n0.4.4 3.4.4 5.4.4 7.3.4 |';
+  await page.locator('input[type=file][accept*=".gp"]').setInputFiles({ name: 'smoke.tex', mimeType: 'text/plain', buffer: Buffer.from(tex) });
+  await page.locator('.song-head h2').waitFor({ state: 'attached', timeout: 10000 }); // hidden when the app reopened in another mode
+  await page.locator('.stage-bar').getByRole('button', { name: 'Reel' }).click();
+  const reel = page.frameLocator('iframe.reel');
+  await reel.locator('#save:enabled').waitFor({ timeout: 20000 });
+  const reelFile = join(tmpdir(), 'tabshare-smoke-reel.mp4');
+  rmSync(reelFile, { force: true });
+  await app.evaluate(({ BrowserWindow }, path) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.session.once('will-download', (_e, item) => item.setSavePath(path)); // no save dialog
+  }, reelFile);
+  await reel.locator('#save').click();
+  await reel.locator('#msg', { hasText: /^Saved|not saved/ }).waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1000);
+  const mp4 = existsSync(reelFile) ? readFileSync(reelFile) : Buffer.alloc(0);
+  if (mp4.toString('latin1', 4, 8) !== 'ftyp') fail(`reel: no MP4 saved: ${await reel.locator('#msg').textContent()}`);
+  else console.log(`reel: saved an MP4 (${(mp4.length / 1e6).toFixed(1)} MB) ${reelFile}`);
+  await page.locator('.stage-bar').getByRole('button', { name: 'Tab', exact: true }).click();
   await page.locator('.side-tabs button', { hasText: /^Rig/ }).click();
   // VST3 (if the addon is built): add a free plugin through the UI, wait for it to load, open its window.
   const vstPicker = page.getByLabel('VST3 plugin');
