@@ -4,8 +4,7 @@
 everyone sees the same score with each other's cursors, hears the same mix, and can talk, jam and play through an amp
 rig in the same room. Think Songsterr / Guitar Pro, multiplayer, on your own server.
 
-- **Shared tabs:** Guitar Pro 3–8, MusicXML and alphaTex, rendered as notation + tab. Search Songsterr and import a
-  song for the whole room in one click.
+- **Shared tabs:** Guitar Pro 3–8, MusicXML and alphaTex, rendered as notation + tab.
 - **Play together:** live cursors, selections and playheads; shared loops; **jam sync** keeps play/pause/seek/speed
   and the whole mix (tracks, mute/solo, volume, metronome, count-in) in step for everyone.
 - **Synth or the original:** synth playback with per-track controls, or the original recording on YouTube, tap-synced
