@@ -41,6 +41,23 @@ npm run publish                             # Windows: build + upload to the Git
 npm run publish:mac                         # macOS: sign, notarize, upload dmg + zip + latest-mac.yml (GH_TOKEN)
 ```
 
+## Releasing on Windows
+
+When the Mac has already released a version, build that same version: don't bump it. PowerShell, from the repo root:
+
+1. `git pull`, then `npm install` here **and** in `desktop/`. Check that `node -p "require('./desktop/node_modules/electron/package.json').version"`
+   equals `--runtime-version` in `desktop/package.json`'s `build:native`.
+2. In `desktop/`: `npm run build:native` (always after an Electron change; it also patches audify for ASIO), then `npm test`.
+3. Stop any `npm run dev`, then `npm run dist`.
+4. Start `npm run dev` at the repo root. In `desktop/`: `node smoke.mjs dist/win-unpacked/tabShare.exe`. It must exit 0 with no
+   `FAIL`, say `Output: direct`, and print `reel: saved an MP4`. The monitor is muted, so it's silent.
+5. Stop `npm run dev` (check for leftover node processes on ports 3001 and 5173).
+6. `node release.mjs` uploads the build you just tested. (`npm run publish` would rebuild it first.)
+7. Check `https://github.com/penskyc/tabShare/releases/latest/download/latest.yml` shows the new version, and that the
+   downloaded Setup.exe matches its sha512. An installed older app should offer the update within an hour of being open.
+
+If a step fails, stop and don't upload: the release keeps serving the previous Windows version.
+
 VST notes: plugins are listed from the standard VST3 folders by file name only (nothing is loaded until added, so a
 broken plugin can't break the list). The rig is mono: the guitar feeds every plugin input and stereo outputs are folded
 to mono. Settings are saved when you close a plugin's window and when the rig stops, and restored on every start. If a
