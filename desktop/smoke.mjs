@@ -95,6 +95,8 @@ try {
   // Now through the real UI: Rig panel → Turn on rig → callStream gets a live track.
   await page.getByRole('button', { name: /^Rig/ }).first().click();
   await page.locator('input[type=file][accept*=".nam"]').setInputFiles(process.env.NAM_FILE ?? '../.playwright-mcp/test.nam');
+  // Same device as above: the page defaults to the first driver, which may be an unplugged one (e.g. Ableton Move).
+  await page.getByLabel(/^(ASIO|Core Audio) device/).selectOption(result.started.device);
   await page.getByRole('button', { name: /turn on rig/i }).click();
   await page.getByText(/Round-trip latency/).waitFor({ timeout: 8000 });
   await page.locator('.rig-status.ok').waitFor({ timeout: 5000 });
