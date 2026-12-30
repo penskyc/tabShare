@@ -14,7 +14,11 @@ export interface NativeDevice {
 
 export type NativeToEngine =
   | { type: 'devices'; probe?: string }
-  | { type: 'start'; device: string; outChannel: number; bufferSize: number }
+  /**
+   * keepBuffer (Windows, desktop 0.5.1+; older apps ignore it): open at the size the interface already runs at instead of
+   * bufferSize. Changing it makes some interfaces (UA Volt) drop out of Windows for about a minute, with everything playing on them.
+   */
+  | { type: 'start'; device: string; outChannel: number; bufferSize: number; keepBuffer?: boolean }
   | { type: 'stop' }
   | { type: 'params'; params: { channel: number; inGain: number; outGain: number; monitor: boolean; bypass: boolean; voiceChannel?: number } }
   | { type: 'loadModel'; json: string }
@@ -33,7 +37,7 @@ export type NativeToEngine =
   | { type: 'netFormat'; index: number }
   | { type: 'netPeer'; user: string; gain: number; bufferMs: number }
   /** Hear the room with the rig off: open this interface output-only while someone is linked. */
-  | { type: 'listen'; on: boolean; device: string; outChannel: number; bufferSize: number }
+  | { type: 'listen'; on: boolean; device: string; outChannel: number; bufferSize: number; keepBuffer?: boolean }
   /** iOS app: run an OAuth flow in the system sign-in sheet (handled by the app, not the engine). */
   | { type: 'authOpen'; url: string };
 

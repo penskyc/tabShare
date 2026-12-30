@@ -88,10 +88,12 @@ const stop = () => {
 };
 
 /** Opens `device` and starts it once plugins and room audio know its rate and block size. */
-const run = (kind, device, { outChannel = 0, bufferSize = 128 }) => {
+const run = (kind, device, { outChannel = 0, bufferSize = 128, keepBuffer = false }) => {
   stop();
   only(device);
-  const s = native.open({ device, outChannel, blockSize: bufferSize, listen: kind === 'listen' });
+  // Core Audio has no such side effect, and there 0 would mean its smallest size.
+  const blockSize = keepBuffer && process.platform === 'win32' ? 0 : bufferSize;
+  const s = native.open({ device, outChannel, blockSize, listen: kind === 'listen' });
   stream = { sampleRate: s.sampleRate, block: s.block };
   if (kind === 'rig') vst.prepare(s.sampleRate, s.block);
   netStart();
@@ -160,7 +162,7 @@ const onMessage = (m) => {
       if (netJoin) netJoin.format = m.index;
       net.setFormat(m.index);
     } else if (m.type === 'netPeer') net.setPeer(String(m.user), { gain: Number(m.gain), bufferMs: Number(m.bufferMs) || 0 });
-    else if (m.type === 'listen') listen = { on: !!m.on, device: m.device, outChannel: m.outChannel, bufferSize: m.bufferSize };
+    else if (m.type === 'listen') listen = { on: !!m.on, device: m.device, outChannel: m.outChannel, bufferSize: m.bufferSize, keepBuffer: m.keepBuffer };
     else if (m.type === 'vstList') send({ type: 'vstList', available: true, plugins: vst.list() });
     else if (m.type === 'vstLoad') {
       // The page is remote content: only load bundles from the installed-plugin folders, never a path it made up.

@@ -305,7 +305,7 @@ export function RigPanel({ rig, inCall, roomAudio }: { rig: RigControls; inCall:
         )}
         {rig.native && (
           <label>
-            Buffer size <span className="muted small">(smaller = lower latency; raise it if you hear crackles)</span>
+            Buffer size <span className="muted small">(smaller = lower latency; raise it if you hear crackles{NATIVE_DRIVER === 'ASIO' && '. Changing it can cut other sound on this PC for up to a minute'})</span>
             <select value={rig.bufferSize} onChange={(e) => rig.changeBufferSize(Number(e.target.value))}>
               {[32, 64, 128, 256, 512].map((n) => (
                 <option key={n} value={n}>

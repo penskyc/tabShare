@@ -92,5 +92,6 @@ test('controls: channel, monitor, bypass, bad models', { skip }, () => {
   native.params(DEFAULTS);
   for (const bad of ['', 'not json', '{}', '{"architecture":"Nope","config":{},"weights":[]}']) assert.equal(native.loadModel(bad), false);
   assert.deepEqual(render(x, B), x, 'no model: dry');
+  assert.throws(() => native.setIr(new Uint8Array(4800)), /Float32Array/, 'would be read past its end');
   assert.throws(() => native.open({ device: 'no such device', outChannel: 0, blockSize: 128 }), /Couldn't open/);
 });

@@ -66,7 +66,7 @@ export function useRoomAudio(room: RoomConnection, rig: RigControls) {
 
   useEffect(() => {
     if (!native || !available) return;
-    native.send({ type: 'listen', on: hearRoom, device: rig.inputId, outChannel: Number(rig.outputId) || 0, bufferSize: rig.bufferSize });
+    native.send({ type: 'listen', on: hearRoom, device: rig.inputId, outChannel: Number(rig.outputId) || 0, bufferSize: rig.bufferSize, keepBuffer: true });
   }, [available, hearRoom, rig.inputId, rig.outputId, rig.bufferSize]);
 
   const rows: RoomAudioRow[] = useMemo(

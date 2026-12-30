@@ -297,7 +297,9 @@ Napi::Value Open(const Napi::CallbackInfo &info) {
   inP.nChannels = d.inputChannels;
   // Use the rate the interface is already running at, so we don't flip its clock under other apps.
   const unsigned sr = d.preferredSampleRate ? d.preferredSampleRate : 48000;
-  unsigned frames = std::clamp(o.Get("blockSize").ToNumber().Int32Value(), 16, kMaxBlock);
+  // 0 = the interface's own size: changing it resets some interfaces (UA Volt: every Windows input/output drops for ~1 min).
+  const int want = o.Get("blockSize").ToNumber().Int32Value();
+  unsigned frames = want > 0 ? std::clamp(want, 16, kMaxBlock) : 0;
   if (rt->openStream(&outP, listen ? nullptr : &inP, RTAUDIO_FLOAT32, sr, &frames, callback) != RTAUDIO_NO_ERROR || frames > kMaxBlock) {
     const std::string err = frames > kMaxBlock ? "The driver's buffer is too big" : rt->getErrorText();
     closeStream();
@@ -359,6 +361,8 @@ Napi::Value LoadModel(const Napi::CallbackInfo &info) {
 
 /** setIr(Float32Array | null), at the stream's sample rate. */
 Napi::Value SetIr(const Napi::CallbackInfo &info) {
+  // From the page: another typed array would be read past its end.
+  if (info[0].IsTypedArray() && info[0].As<Napi::TypedArray>().TypedArrayType() != napi_float32_array) return fail(info.Env(), "setIr: expected a Float32Array");
   ir.clear();
   if (info[0].IsTypedArray()) {
     auto a = info[0].As<Napi::Float32Array>();

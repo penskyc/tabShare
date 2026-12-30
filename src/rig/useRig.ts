@@ -52,6 +52,7 @@ export function useRig() {
   const [outputId, setOutputId] = useState(pref(devKey('outputId')));
   const [nativeDevices, setNativeDevices] = useState<NativeDevice[]>([]);
   const [bufferSize, setBufferSize] = useState(Number(pref('native.bufferSize')) || 128);
+  const bufferPicked = useRef(false); // you just chose a size: the next start may change the interface's
   const [vstAvailable, setVstAvailable] = useState(false);
   const [vstPlugins, setVstPlugins] = useState<{ name: string; path: string }[]>([]);
   const [vstChain, setVstChain] = useState<VstEntry[]>(() => {
@@ -144,7 +145,8 @@ export function useRig() {
   const start = useCallback(async () => {
     setError(null);
     if (native) {
-      native.send({ type: 'start', device: nativeDev?.name ?? '', outChannel: Number(outputId) || 0, bufferSize });
+      native.send({ type: 'start', device: nativeDev?.name ?? '', outChannel: Number(outputId) || 0, bufferSize, keepBuffer: !bufferPicked.current });
+      bufferPicked.current = false;
       return; // the engine answers with 'started' or 'error'
     }
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -426,6 +428,7 @@ export function useRig() {
 
   const changeBufferSize = (size: number) => {
     setBufferSize(size);
+    bufferPicked.current = true;
     savePref('native.bufferSize', String(size));
     restart();
   };

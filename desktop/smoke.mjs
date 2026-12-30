@@ -70,7 +70,7 @@ try {
     n.send({ type: 'devices' });
     const devices = await wait('devices');
     const device = devices.devices.find((d) => d.name.includes('Universal Audio'))?.name ?? devices.devices[0]?.name;
-    n.send({ type: 'start', device, outChannel: 0, bufferSize: 128 });
+    n.send({ type: 'start', device, outChannel: 0, bufferSize: 128, keepBuffer: true }); // don't reset the interface under other apps
     const started = await wait('started');
     n.send({ type: 'params', params: { channel: 0, inGain: 1, outGain: 0.01, monitor: false, bypass: false } });
     n.send({ type: 'loadModel', json: namJson });
