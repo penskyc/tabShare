@@ -132,7 +132,8 @@ std::array<std::atomic<int>, kSlots> latencies{};
 // Audio side. audMx: process() only tries it; ensureHost() holds it while it swaps in a new host's socket.
 std::mutex audMx;
 int aud = -1;
-uint32_t seq = 0;
+uint32_t seq = 0, answered = 0;
+constexpr uint32_t kMaxInFlight = 4;  // blocks a stalled host may owe us; the socket buffers hold them all, so writes never block
 std::atomic<int> timeoutUs{5000};
 std::vector<char> frame(sizeof(ipc::AudioHeader) + ipc::kMaxBlock * sizeof(float));
 
@@ -191,6 +192,9 @@ bool ensureHost() {
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);  // a dead host must not kill the engine
     fcntl(fd, F_SETFD, FD_CLOEXEC);
   }
+  int room = 2 * kMaxInFlight * (int)frame.size();
+  for (int fd : a)
+    for (int opt : {SO_SNDBUF, SO_RCVBUF}) setsockopt(fd, SOL_SOCKET, opt, &room, sizeof room);
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
   posix_spawn_file_actions_adddup2(&fa, c[1], ipc::kControlFd);
@@ -216,6 +220,7 @@ bool ensureHost() {
     std::lock_guard al(audMx);
     if (aud >= 0) ::close(aud);
     aud = a[0];
+    answered = seq;
   }
   ctl = c[0];
   for (auto& l : latencies) l = 0;
@@ -297,14 +302,21 @@ void process(int slot, float* x, int n) {
   if (!al.owns_lock() || !alive || aud < 0 || n <= 0 || (uint32_t)n > ipc::kMaxBlock) return;
   auto* h = reinterpret_cast<ipc::AudioHeader*>(frame.data());
   auto* y = reinterpret_cast<float*>(frame.data() + sizeof(ipc::AudioHeader));
-  *h = {++seq, slot, (uint32_t)n};
-  std::copy_n(x, n, y);
-  size_t bytes = sizeof *h + n * sizeof(float);
-  if (!ipc::writeAll(aud, frame.data(), bytes)) return;
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(timeoutUs.load());
+  auto deadline = std::chrono::steady_clock::now();
+  // A stalled host (hung plugin) gets no more blocks until it answers; meanwhile only collect its late replies.
+  const bool ask = seq - answered < kMaxInFlight;
+  if (ask) {
+    *h = {++seq, slot, (uint32_t)n};
+    std::copy_n(x, n, y);
+    if (!ipc::writeAll(aud, frame.data(), sizeof *h + n * sizeof(float))) return;
+    deadline += std::chrono::microseconds(timeoutUs.load());
+  }
   for (;;) {
     auto left = std::chrono::duration_cast<std::chrono::microseconds>(deadline - std::chrono::steady_clock::now()).count();
-    if (left <= 0) return;  // too slow this block: dry signal; the late reply is skipped by its seq next time
+    if (left <= 0) {
+      if (ask) return;  // too slow this block: dry signal; the late reply is skipped by its seq next time
+      left = 0;
+    }
     fd_set rd;
     FD_ZERO(&rd);
     FD_SET(aud, &rd);
@@ -313,7 +325,8 @@ void process(int slot, float* x, int n) {
     if (ready < 0 && errno == EINTR) continue;
     if (ready <= 0) return;
     if (!ipc::readAll(aud, h, sizeof *h) || h->n > ipc::kMaxBlock || !ipc::readAll(aud, y, h->n * sizeof(float))) return;
-    if (h->seq == seq && (int)h->n == n) {
+    answered = h->seq;
+    if (ask && h->seq == seq && (int)h->n == n) {
       std::copy_n(y, n, x);
       return;
     }

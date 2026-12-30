@@ -7,6 +7,8 @@ cmake_minimum_required(VERSION 3.22)
 # passes; set here rather than on the command line because npm runs scripts in cmd.exe on Windows, which splits on ';'.
 if(APPLE)
   set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+  # The app's own minimum (Electron's LSMinimumSystemVersion); the default is the build machine's macOS.
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "" FORCE)
 endif()
 project(tabshare_engine VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)

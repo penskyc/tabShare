@@ -2,6 +2,7 @@
 // Run from desktop/: node --test native/vst.test.mjs   (VST_TEST=name1,name2 picks plugins; skipped if not built)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -42,4 +43,32 @@ test('list, load, process and save state of installed VST3s', { skip: !existsSyn
     vst.unload(i);
   }
   assert.ok(ok > 0, 'at least one plugin loaded and processed');
+});
+
+// Runs after the test above, on the same host. If this ever breaks it hangs instead of failing.
+test('a stalled plugin host never blocks the audio thread, and recovers', { skip: (process.platform !== 'darwin' || !existsSync(ADDON)) && 'macOS only' }, async () => {
+  const { vst } = require(fileURLToPath(ADDON));
+  const wanted = (process.env.VST_TEST ?? 'bx_cleansweep V2,FreeAMP,Fix Phaser').split(',');
+  await vst.load(0, vst.list().find((p) => wanted.includes(p.name)).path);
+  const host = Number(execFileSync('pgrep', ['-P', String(process.pid), 'tabshare_plugin']));
+  const x = new Float32Array(2048).fill(0.1);
+  process.kill(host, 'SIGSTOP');
+  try {
+    const t0 = performance.now();
+    for (let i = 0; i < 1000; i++) vst.process(0, x);
+    assert.ok(performance.now() - t0 < 1000, 'gave up quickly');
+    assert.ok(x.every((v) => v === x[0]), 'dry signal');
+  } finally {
+    process.kill(host, 'SIGCONT');
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  let wet = false;
+  for (let b = 0; b < 20 && !wet; b++) {
+    const y = Float32Array.from({ length: 128 }, (_, k) => 0.3 * Math.sin((2 * Math.PI * 1000 * k) / 48000));
+    const dry = y.slice();
+    vst.process(0, y);
+    wet = y.some((v, k) => v !== dry[k]);
+  }
+  vst.unload(0);
+  assert.ok(wet, 'the plugin processes again');
 });
