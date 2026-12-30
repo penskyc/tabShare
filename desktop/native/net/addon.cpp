@@ -1,11 +1,12 @@
-// tabshare_net.node: JS wrapper around tsnet::Room (see room.hpp). Used by desktop/engine.mjs.
+// Room audio part of tabshare_engine.node: JS wrapper around tsnet::Room (see room.hpp). Used by desktop/engine.mjs.
 //   const room = new Room(); room.start({ user, group, groupPassword, host, port, sampleRate, blockSize, format });
-//   room.process(monoIn | null, stereoOut)   // in the audio callback; Float32Arrays, no copies
+//   room.attach()                            // the engine's audio callback plays and feeds this room from now on
+//   room.process(monoIn | null, stereoOut)   // one block without the engine, for tests
 //   room.setSending(bool); room.setFormat(i); room.setPeer(user, { gain, bufferMs }); room.status(); room.stop();
 //   startTestServer(port) / stopTestServer()  // a local connection server, for tests
-#include <napi.h>
+#include "room.hpp" // first: winsock2.h
 
-#include "room.hpp"
+#include "../addon.h"
 
 namespace {
 
@@ -25,7 +26,8 @@ public:
                        {InstanceMethod("start", &RoomWrap::Start), InstanceMethod("stop", &RoomWrap::Stop),
                         InstanceMethod("process", &RoomWrap::Process), InstanceMethod("setSending", &RoomWrap::SetSending),
                         InstanceMethod("setFormat", &RoomWrap::SetFormat), InstanceMethod("setPeer", &RoomWrap::SetPeer),
-                        InstanceMethod("status", &RoomWrap::GetStatus)});
+                        InstanceMethod("status", &RoomWrap::GetStatus),
+                        InstanceMethod("attach", &RoomWrap::Attach)});
   }
   RoomWrap(const Napi::CallbackInfo &info) : Napi::ObjectWrap<RoomWrap>(info) {}
 
@@ -48,6 +50,11 @@ private:
       return info.Env().Undefined();
     }
     room.start(c);
+    return info.Env().Undefined();
+  }
+  Napi::Value Attach(const Napi::CallbackInfo &info) {
+    Ref(); // the audio thread uses it for the rest of the process's life
+    tsnet::Room::attached = &room;
     return info.Env().Undefined();
   }
   Napi::Value Stop(const Napi::CallbackInfo &info) {
@@ -115,13 +122,10 @@ Napi::Value StopTestServer(const Napi::CallbackInfo &info) {
   return info.Env().Undefined();
 }
 
-Napi::Object Init(Napi::Env env, Napi::Object exports) {
+} // namespace
+
+void tsnet::init(Napi::Env env, Napi::Object exports) {
   exports.Set("Room", RoomWrap::Init(env));
   exports.Set("startTestServer", Napi::Function::New(env, StartTestServer));
   exports.Set("stopTestServer", Napi::Function::New(env, StopTestServer));
-  return exports;
 }
-
-} // namespace
-
-NODE_API_MODULE(tabshare_net, Init)

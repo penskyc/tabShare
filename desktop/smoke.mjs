@@ -100,12 +100,12 @@ try {
   await page.getByRole('button', { name: /turn on rig/i }).click();
   await page.getByText(/Round-trip latency/).waitFor({ timeout: 8000 });
   await page.locator('.rig-status.ok').waitFor({ timeout: 5000 });
-  // Dropout report (0.4.1+): once a second; Windows' patched audify plays output in the same callback ("direct").
+  // Dropout report (0.4.1+): once a second; output always plays in the same callback ("direct").
   const health = page.getByText(/audio dropouts in the last 10 s/);
   await health.waitFor({ timeout: 5000 });
   const healthText = await health.textContent();
   console.log('audio health:', healthText);
-  if (process.platform === 'win32' && !/direct/.test(healthText)) fail(`expected direct output on Windows: ${healthText}`);
+  if (!/direct/.test(healthText)) fail(`expected direct output: ${healthText}`);
   // Cab IR: decoded and normalized by the page, convolved by the engine.
   await page.locator('input[type=file][accept*=".wav"]').setInputFiles(process.env.IR_FILE ?? '../.playwright-mcp/test-ir.wav');
   await page.getByRole('button', { name: 'Clear' }).waitFor({ timeout: 5000 });
@@ -134,7 +134,7 @@ try {
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.waitForFunction((n) => document.querySelectorAll('.ideas-list li.idea:not(.pending)').length === n + 1, ideasBefore, { timeout: 10000 }).catch(() => {});
   const newIdea = page.locator('.ideas-list li.idea:not(.pending)').first();
-  if ((await page.locator('.ideas-list li.idea:not(.pending)').count()) !== ideasBefore + 1) fail('ideas: the take did not upload');
+  if ((await page.locator('.ideas-list li.idea:not(.pending)').count()) !== ideasBefore + 1) fail(`ideas: the take did not upload: ${await page.locator('.ideas-list').innerText()}`);
   else {
     await newIdea.locator('.idea-play').click();
     await page.waitForTimeout(1200);

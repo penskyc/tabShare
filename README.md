@@ -147,10 +147,10 @@ tabShare stands on a lot of other people's work. Thank you.
 - [alphaTab](https://alphatab.net) by Daniel Kuschny: score rendering, Guitar Pro/MusicXML import and synth playback (MPL-2.0).
 - [Bravura](https://github.com/steinbergmedia/bravura) music font by Steinberg (SIL OFL 1.1), shipped with alphaTab.
 - [SONiVOX](https://github.com/coderline/alphaTab) General MIDI soundfont by Sonic Network (Apache-2.0), shipped with alphaTab.
-- [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), via
+- [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT); in the browser via
   [nam-wasm](https://github.com/andremichelle/nam-wasm) by André Michelle (MIT).
 - [songsterr-downloader](https://github.com/Metaphysics0/songsterr-downloader) by Ryan Roberts: the Songsterr JSON → Guitar Pro converter in `server/songsterr/` (MIT).
-- [RtAudio](https://github.com/thestk/rtaudio) by Gary P. Scavone (MIT-style), via [audify](https://github.com/almoghamdani/audify) by Almog Hamdani (MIT): ASIO / Core Audio I/O.
+- [RtAudio](https://github.com/thestk/rtaudio) by Gary P. Scavone (MIT-style): ASIO / Core Audio I/O.
 - [SonoBus](https://github.com/sonosaurus/sonobus) by Jesse Chappell (GPLv3): room audio follows its peer handshake,
   formats and jitter-buffer logic, and uses its public connection server; [AOO (Audio over OSC)](https://github.com/essej/aoo)
   by Christof Ressi, Winfried Ritsch and others (BSD), SonoBus's fork; [Opus](https://opus-codec.org) by Xiph.Org (BSD).

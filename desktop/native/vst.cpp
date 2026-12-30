@@ -1,11 +1,11 @@
-// VST3 hosting for the tabShare desktop engine (Node-API addon).
-// The engine's JS audio callback calls process() per block (that thread is the "audio thread"); loading, editors and
-// state run on a JUCE message thread. The plugin slots themselves live in plugins.cpp.
+// VST3 hosting for the tabShare desktop engine (the `vst` part of tabshare_engine.node).
+// The audio callback (engine.cpp) calls vst::process() per block; loading, editors and state run on a JUCE message
+// thread. The plugin slots themselves live in plugins.cpp.
 // - Windows: in process. The addon starts its own JUCE message thread.
 // - macOS: JUCE's message loop and plugin windows need a process main thread, which an Electron utility process
 //   doesn't have, so the slots run in tabshare_plugin_host (host.cpp). This addon starts it and talks to it over two
 //   socketpairs (ipc.h); process() is a synchronous round trip inside the audio callback.
-#include <napi.h>
+#include "addon.h"
 #include <algorithm>
 #include <functional>
 #include <mutex>
@@ -43,8 +43,6 @@ using LoadDone = std::function<void(std::string name, int latency, std::string e
 
 #include "plugins.h"
 #include <juce_events/juce_events.h>
-#include <windows.h>
-#include <avrt.h>
 #include <future>
 #include <thread>
 
@@ -73,15 +71,6 @@ void init(const std::string&) {
 
 std::vector<std::string> list() { return plugins::list(); }
 void prepare(double rate, int block) {
-  // prepare() runs on the engine's audio (JS) thread. Register it with MMCSS "Pro Audio" like a DAW's audio thread:
-  // at normal priority any busy process delays it past the one-block deadline and the block plays as a click.
-  thread_local HANDLE mmcss = [] {
-    DWORD task = 0;
-    HANDLE h = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
-    if (h) AvSetMmThreadPriority(h, AVRT_PRIORITY_HIGH);
-    return h;
-  }();
-  (void)mmcss;
   onMessageThread([=] {
     plugins::prepare(rate, block);
     return 0;
@@ -105,8 +94,6 @@ void process(int slot, float* x, int n) { plugins::process(slot, x, n); }
 #else  // macOS: client of tabshare_plugin_host
 
 #include "ipc.h"
-#include <mach/mach.h>
-#include <mach/mach_time.h>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -142,7 +129,8 @@ pid_t pid = 0;
 std::atomic<bool> alive{false};
 std::array<std::atomic<int>, kSlots> latencies{};
 
-// Audio side (JS thread only).
+// Audio side. audMx: process() only tries it; ensureHost() holds it while it swaps in a new host's socket.
+std::mutex audMx;
 int aud = -1;
 uint32_t seq = 0;
 std::atomic<int> timeoutUs{5000};
@@ -224,9 +212,12 @@ bool ensureHost() {
     pid = 0;
     return false;
   }
-  if (aud >= 0) ::close(aud);
+  {
+    std::lock_guard al(audMx);
+    if (aud >= 0) ::close(aud);
+    aud = a[0];
+  }
   ctl = c[0];
-  aud = a[0];
   for (auto& l : latencies) l = 0;
   alive = true;
   std::thread(readerLoop, ctl, pid).detach();
@@ -271,15 +262,6 @@ std::vector<std::string> list() {
 }
 
 void prepare(double rate, int block) {
-  // prepare() runs on the engine's audio (JS) thread. Real-time priority, like Core Audio's IO threads: otherwise the
-  // scheduler pauses it for milliseconds under load while it waits for the plugin host, and the block plays dry.
-  mach_timebase_info_data_t tb;
-  mach_timebase_info(&tb);
-  auto ticks = [&](double us) { return (uint32_t)(us * 1e3 * tb.denom / tb.numer); };
-  double periodUs = 1e6 * block / rate;
-  thread_time_constraint_policy_data_t policy{ticks(periodUs), ticks(periodUs * 0.5), ticks(periodUs), 1};
-  thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
-                    THREAD_TIME_CONSTRAINT_POLICY_COUNT);
   timeoutUs = (int)(0.5e6 * block / rate);  // shortcut: each plugin call may take up to half a block; past that it passes through
   if (ensureHost()) request({"prepare", "0", std::to_string(rate), std::to_string(block)});
 }
@@ -311,7 +293,8 @@ std::string getState(int slot) {
 int latency(int slot) { return slot >= 0 && slot < kSlots ? latencies[slot].load() : 0; }
 
 void process(int slot, float* x, int n) {
-  if (!alive || aud < 0 || n <= 0 || (uint32_t)n > ipc::kMaxBlock) return;
+  std::unique_lock al(audMx, std::try_to_lock);
+  if (!al.owns_lock() || !alive || aud < 0 || n <= 0 || (uint32_t)n > ipc::kMaxBlock) return;
   auto* h = reinterpret_cast<ipc::AudioHeader*>(frame.data());
   auto* y = reinterpret_cast<float*>(frame.data() + sizeof(ipc::AudioHeader));
   *h = {++seq, slot, (uint32_t)n};
@@ -404,7 +387,7 @@ Napi::Value Unload(const Napi::CallbackInfo& info) {
   return info.Env().Undefined();
 }
 
-/** process(slot, Float32Array): mono, in place. Passes audio through untouched if the slot is empty or busy. */
+/** process(slot, Float32Array), for tests: mono, in place. Passes audio through untouched if the slot is empty or busy. */
 Napi::Value Process(const Napi::CallbackInfo& info) {
   auto arr = info[1].As<Napi::Float32Array>();
   backend::process(slotOf(info), arr.Data(), (int)arr.ElementLength());
@@ -425,7 +408,9 @@ Napi::Value Latency(const Napi::CallbackInfo& info) { return Napi::Number::New(i
 
 }  // namespace
 
-Napi::Object InitModule(Napi::Env env, Napi::Object exports) {
+void vst::process(int slot, float* x, int n) { backend::process(slot, x, n); }
+
+void vst::init(Napi::Env env, Napi::Object exports) {
   exports.Set("init", Napi::Function::New(env, Init));
   exports.Set("list", Napi::Function::New(env, List));
   exports.Set("prepare", Napi::Function::New(env, Prepare));
@@ -435,7 +420,4 @@ Napi::Object InitModule(Napi::Env env, Napi::Object exports) {
   exports.Set("openEditor", Napi::Function::New(env, OpenEditor));
   exports.Set("getState", Napi::Function::New(env, GetState));
   exports.Set("latency", Napi::Function::New(env, Latency));
-  return exports;
 }
-
-NODE_API_MODULE(tabshare_vst, InitModule)

@@ -1,4 +1,4 @@
-// Room audio addon (tabshare_net.node): two rooms link through a local AOO connection server and hear each other.
+// Room audio addon (tabshare_engine.node): two rooms link through a local AOO connection server and hear each other.
 // Run from desktop/: node --test native/net.test.mjs   (skipped if the addon isn't built; NET_LIVE=1 also tries
 // aoo.sonobus.net)
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 
 let net = null;
 try {
-  net = createRequire(import.meta.url)('./build/Release/tabshare_net.node');
+  net = createRequire(import.meta.url)('./build/Release/tabshare_engine.node');
 } catch {
   /* not built */
 }

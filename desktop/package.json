@@ -1,7 +1,7 @@
 {
   "name": "tabshare-desktop",
   "productName": "tabShare",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "tabShare desktop: connects to a tabShare server, with a low-latency ASIO / Core Audio amp engine and VST3 hosting.",
   "author": "Corey Pensky",
   "private": true,
@@ -12,7 +12,7 @@
     "test": "node --test *.test.mjs native/vst.test.mjs native/net.test.mjs",
     "dist": "electron-builder",
     "publish": "electron-builder --win && node release.mjs",
-    "build:native": "node scripts/patch-audify.mjs && cmake-js build -d native -O native/build --runtime=electron --runtime-version=44.13.3 --CDCMAKE_BUILD_TYPE=Release",
+    "build:native": "cmake-js build -d native -O native/build --runtime=electron --runtime-version=44.13.3 --CDCMAKE_BUILD_TYPE=Release",
     "publish:mac": "APPLE_KEYCHAIN_PROFILE=tabshare electron-builder --mac && node release.mjs",
     "dist:mac": "APPLE_KEYCHAIN_PROFILE=tabshare electron-builder --mac"
   },
@@ -24,18 +24,13 @@
       "main.js",
       "preload.cjs",
       "engine.mjs",
-      "convolver.mjs",
       "picker.html",
       "picker-preload.cjs",
       "package.json",
-      "native/build/Release/tabshare_vst.node",
+      "native/build/Release/tabshare_engine.node",
       "native/build/Release/tabshare_plugin_host",
-      "native/build/Release/tabshare_net.node",
       "connect.html",
-      "connect-preload.cjs",
-      "!node_modules/audify/vendor/**",
-      "!node_modules/audify/src/**",
-      "!node_modules/audify/build/Release/*.{exp,lib}"
+      "connect-preload.cjs"
     ],
     "publish": [
       {
@@ -89,11 +84,10 @@
     ]
   },
   "dependencies": {
-    "@opendaw/nam-wasm": "^1.2.0",
-    "audify": "^1.10.1",
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
+    "@opendaw/nam-wasm": "^1.2.0",
     "cmake-js": "^8.0.0",
     "electron": "^44.13.3",
     "electron-builder": "^26.15.3",

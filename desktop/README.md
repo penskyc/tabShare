@@ -12,16 +12,20 @@ updates need no reinstall.
   the server answers with 401 unless the key is valid (then the connect window reopens). Screen-share picker:
   `picker.html`. Updates: electron-updater from GitHub releases.
 - `preload.cjs`: exposes `window.tabshareNative` (send / onMessage) to the app's own origin only.
-- `engine.mjs`: utility process. audify (RtAudio: ASIO on Windows, Core Audio on macOS) duplex stream → input channel → gain → NAM (`@opendaw/nam-wasm`) → cab IR (`convolver.mjs`) → gain → ASIO out; streams the processed signal back to the page for the call.
-- `native/`: VST3 hosting (JUCE 8, fetched by CMake). `plugins.cpp` holds 16 fixed plugin slots (load, editor
-  windows, state on the JUCE message thread; `process(slot, buffer)` from the engine's audio callback). Plugins run
-  before the amp (`vstPre`) or after the cab (`vstPost`). The engine works without it (no plugins section).
-  - Windows: `tabshare_vst.node` hosts the slots in process and runs its own JUCE message thread.
-  - macOS: JUCE's message loop and plugin windows need a process main thread, which a utility process doesn't have,
-    so the slots run in `tabshare_plugin_host` (`host.cpp`). `tabshare_vst.node` is a JUCE-free client that starts it
-    and talks over two socketpairs (`ipc.h`): control frames, and one synchronous audio round trip per plugin per block
-    (13–78 µs measured; past half a block it passes the dry signal). If the host dies (a plugin crashed), the engine
-    stops the rig with an error; turning it on starts a new host and the page loads the chain again.
+- `engine.mjs`: utility process, control only: opens devices, loads models/IRs/plugins, passes messages to the page.
+- `native/`: `tabshare_engine.node`, everything per audio block, in the driver's own callback (no JavaScript).
+  - `engine.cpp`: RtAudio (ASIO / Core Audio, fetched by CMake, `patch-rtaudio.cmake`) duplex stream → input channel →
+    gain → plugins → NAM (NeuralAmpModelerCore, same version as the iOS app) → cab IR (`convolver.hpp`) → plugins → gain
+    → room audio → output. New models, IRs and chains are built on the JS thread and swapped in without locks; processed
+    audio for the call goes to the page through a FIFO.
+  - `vst.cpp` + `plugins.cpp`: VST3 hosting (JUCE 8): 16 fixed plugin slots (load, editor windows, state on the JUCE
+    message thread). Plugins run before the amp or after the cab. Windows: in process, with its own JUCE message thread.
+    macOS: JUCE's message loop and plugin windows need a process main thread, which a utility process doesn't have, so
+    the slots run in `tabshare_plugin_host` (`host.cpp`) and the addon talks to it over two socketpairs (`ipc.h`):
+    control frames, and one synchronous audio round trip per plugin per block (13–78 µs measured; past half a block it
+    passes the dry signal). If the host dies (a plugin crashed), the engine stops the rig with an error; turning it on
+    starts a new host and the page loads the chain again.
+  - `net/`: room audio (SonoBus's AOO + Opus).
 - Page side: `src/rig/native.ts` (protocol), `src/rig/useRig.ts` (native branch), `src/rig/pcm-feed.ts` (call feed worklet).
 
 ```sh
@@ -29,10 +33,10 @@ npm install
 npm start                                   # asks for a server on first run (Server… in the menu to change it)
 $env:TABSHARE_URL='http://localhost:5173'; $env:TABSHARE_API_KEY='tsk_…'; npm start   # skip the connect window (dev/tests)
                                             # TABSHARE_USER_DATA=<dir> runs against a throwaway profile
-npm test                                    # convolver + offline NAM chain (needs ../.playwright-mcp/test.nam)
+npm test                                    # audio chain without a device, plugins, room audio (needs build:native and ../.playwright-mcp/test.nam)
 node smoke.mjs [dist/win-unpacked/tabShare.exe]        # end to end vs local dev; monitor muted, nothing is audible
-npm run build:native                        # VST addon (+ plugin host on macOS); Windows: VS 2022 C++ tools + cmake (`pip install --user cmake`), macOS: Xcode CLT + `brew install cmake`
-npm run dist                                # Windows: dist/tabShare-Windows-x64-Setup.exe (build:native first, or the app ships without VST) (stop `npm run dev` first or Vite can lock dist/)
+npm run build:native                        # the audio engine (+ plugin host on macOS); Windows: VS 2022 C++ tools + cmake (`pip install --user cmake`), macOS: Xcode CLT + `brew install cmake`
+npm run dist                                # Windows: dist/tabShare-Windows-x64-Setup.exe (build:native first) (stop `npm run dev` first or Vite can lock dist/)
 npm run dist:mac                            # macOS: dist/tabShare-Mac.dmg, one universal app (Apple Silicon + Intel); the updater uses tabShare-<version>-Mac.zip, Developer ID signed + notarized (keychain profile `tabshare`)
                                             # unsigned test build: npx electron-builder --mac -c.mac.identity=- -c.mac.hardenedRuntime=false
                                             # (ad-hoc + hardened runtime can't launch: no Team ID, so library validation rejects Electron's own framework)
@@ -47,7 +51,7 @@ When the Mac has already released a version, build that same version: don't bump
 
 1. `git pull`, then `npm install` here **and** in `desktop/`. Check that `node -p "require('./desktop/node_modules/electron/package.json').version"`
    equals `--runtime-version` in `desktop/package.json`'s `build:native`.
-2. In `desktop/`: `npm run build:native` (always after an Electron change; it also patches audify for ASIO), then `npm test`.
+2. In `desktop/`: `npm run build:native` (always after an Electron change), then `npm test`.
 3. Stop any `npm run dev`, then `npm run dist`.
 4. Start `npm run dev` at the repo root. In `desktop/`: `node smoke.mjs dist/win-unpacked/tabShare.exe`. It must exit 0 with no
    `FAIL`, say `Output: direct`, and print `reel: saved an MP4`. The monitor is muted, so it's silent.
@@ -64,8 +68,7 @@ to mono. Settings are saved when you close a plugin's window and when the rig st
 plugin crashes the engine process, main.js starts a new one and the page says so. Licensed plugins need to be activated
 on the PC like in any DAW.
 
-Latency notes: the engine adds one buffer on top of the driver (audify hands input to JS and plays the reply on the
-next callback). The ASIO buffer size is often fixed by the interface's own control panel (UA: Console → Settings →
+Latency notes: the engine adds none on top of the driver: each block is processed and played in the same callback. The ASIO buffer size is often fixed by the interface's own control panel (UA: Console → Settings →
 Hardware → Buffer Size); the app shows what the driver actually used. The installer is unsigned, so Windows SmartScreen
 asks once ("More info" → "Run anyway").
 

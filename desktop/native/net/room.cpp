@@ -331,9 +331,9 @@ void Room::setPeer(const std::string &user, float gain, double bufferMs) {
 // ---------------------------------------------------------------- audio
 
 void Room::process(const float *in, float *out, int n) {
-  if (!running || n > cfg.blockSize) return;
+  if (!running) return;
   std::shared_lock lock(peersMx, std::try_to_lock);
-  if (!lock.owns_lock()) return; // a peer is being added/removed: skip this block rather than wait
+  if (!lock.owns_lock() || n > cfg.blockSize) return; // a peer is being added/removed: skip this block rather than wait
   const uint64_t t = aoo_osctime_get();
   for (auto &p : peers) {
     float *ch[2] = {p->work.data(), p->work.data() + cfg.blockSize};

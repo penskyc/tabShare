@@ -1,44 +1,96 @@
-// Offline check of the native DSP chain with a real NAM capture (no audio device needed).
-// Run from desktop/: node --test engine.test.mjs  (NAM_FILE overrides the model path)
+// The native audio chain without a device (tabshare_engine.node's process()). Run from desktop/: node --test engine.test.mjs
+// NAM_FILE overrides the model path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { Dsp } from './engine.mjs';
+import { createRequire } from 'node:module';
+import { createNamModule, NamWasmModule } from '@opendaw/nam-wasm';
 
+const require = createRequire(import.meta.url);
+const native = require('./native/build/Release/tabshare_engine.node');
 const NAM = process.env.NAM_FILE ?? '../.playwright-mcp/test.nam';
+const skip = !existsSync(NAM) && 'no test .nam file';
 const rms = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
+const DEFAULTS = { channel: 0, inGain: 1, outGain: 1, monitor: true, bypass: false };
 
-test('NAM + IR chain processes a guitar-ish signal faster than real time', { skip: !existsSync(NAM) && 'no test .nam file' }, async () => {
-  const dsp = await Dsp.create();
-  const B = 128;
-  dsp.configure(48000, B);
-  assert.ok(dsp.loadModel(readFileSync(NAM, 'utf8')), 'model loads');
-  dsp.setIr(Float32Array.from({ length: 4800 }, (_, i) => (i === 0 ? 1 : Math.exp(-i / 300) * Math.sin(i) * 0.3)));
-  dsp.params.outGain = 1;
-
-  const nIn = 2;
-  const input = new Float32Array(B * nIn);
-  const out = new Float32Array(B * 2);
-  const blocks = Math.ceil((48000 * 2) / B); // 2 s of audio
-  const wet = [];
-  const t0 = performance.now();
-  for (let b = 0; b < blocks; b++) {
-    for (let i = 0; i < B; i++) input[i * nIn] = 0.2 * Math.sin((2 * Math.PI * 110 * (b * B + i)) / 48000); // input 1 only
-    const y = dsp.process(input, nIn, out);
-    if (b > blocks / 2) wet.push(...y);
+/** Runs mono `input` through the chain on input 1 of 2; returns the left output. */
+function render(input, B) {
+  const out = new Float32Array(input.length);
+  const block = new Float32Array(B * 2);
+  const stereo = new Float32Array(B * 2);
+  for (let at = 0; at + B <= input.length; at += B) {
+    for (let i = 0; i < B; i++) block[i * 2] = input[at + i];
+    native.process(block, 2, stereo);
+    for (let i = 0; i < B; i++) out[at + i] = stereo[i * 2];
   }
-  const ms = performance.now() - t0;
-  assert.ok(ms < 2000 / 2, `2 s of audio took ${ms.toFixed(0)} ms (needs headroom for real time)`);
-  assert.ok(rms(wet) > 0.01, `wet signal present (rms ${rms(wet)})`);
-  assert.equal(out[0], out[1], 'monitor is dual-mono');
+  return out;
+}
 
-  dsp.params.channel = 1; // input 2 is silent
-  for (let b = 0; b < 400; b++) dsp.process(input, nIn, out);
-  assert.ok(rms(dsp.process(input, nIn, out)) < 1e-3, 'channel select picks input 2');
+test('cab IR matches direct convolution at any block size', () => {
+  const ir = Float32Array.from({ length: 300 }, (_, i) => Math.sin(i * 0.37) * Math.exp(-i / 80));
+  native.params(DEFAULTS);
+  for (const B of [16, 64, 96, 128, 441, 1024]) {
+    const input = Float32Array.from({ length: B * Math.ceil(1200 / B) }, (_, i) => Math.sin(i * 0.11) * 0.5 + (i % 7) / 20);
+    native.setIr(null);
+    native.configure(48000, B);
+    native.setIr(ir);
+    const out = render(input, B);
+    for (let n = 0; n < input.length; n++) {
+      let want = 0;
+      for (let k = 0; k < ir.length && k <= n; k++) want += ir[k] * input[n - k];
+      assert.ok(Math.abs(out[n] - want) < 1e-4, `block ${B}, sample ${n}: ${out[n]} vs ${want}`);
+    }
+  }
+  native.setIr(null);
+});
 
-  dsp.params.channel = 0;
-  dsp.params.monitor = false;
-  dsp.process(input, nIn, out);
-  assert.ok(out.every((v) => v === 0), 'monitor off writes silence');
-  console.log(`  2 s of NAM+IR audio in ${ms.toFixed(0)} ms`);
+test('the amp sounds like the WASM amp (browser rig, older apps) and is faster', { skip }, async () => {
+  const B = 128;
+  const json = readFileSync(NAM, 'utf8');
+  const input = Float32Array.from({ length: B * 750 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 110 * i) / 48000) * Math.exp(-(i % 24000) / 9000));
+  native.params(DEFAULTS);
+  native.configure(48000, B);
+  assert.ok(native.loadModel(json));
+  let t = performance.now();
+  const got = render(input, B);
+  const nativeMs = performance.now() - t;
+
+  const nam = NamWasmModule.fromModule(await createNamModule({ wasmBinary: readFileSync(require.resolve('@opendaw/nam-wasm/nam.wasm')), locateFile: (p) => p }), 2048);
+  nam.setMaxBufferSize(2048);
+  const id = nam.createInstance();
+  nam.setSampleRate(48000);
+  assert.ok(nam.loadModel(id, json));
+  const want = new Float32Array(input.length);
+  t = performance.now();
+  for (let at = 0; at < input.length; at += B) {
+    const y = new Float32Array(B);
+    nam.process(id, input.slice(at, at + B), y);
+    want.set(y, at);
+  }
+  const wasmMs = performance.now() - t;
+  const diff = rms(got.map((v, i) => v - want[i])) / rms(want);
+  console.log(`  2 s of amp audio: native ${nativeMs.toFixed(0)} ms, WASM ${wasmMs.toFixed(0)} ms; difference ${(20 * Math.log10(diff)).toFixed(0)} dB`);
+  assert.ok(rms(want) > 0.01);
+  assert.ok(diff < 0.01, `outputs differ by ${diff}`);
+  assert.ok(nativeMs < 1000, 'headroom for real time');
+});
+
+test('controls: channel, monitor, bypass, bad models', { skip }, () => {
+  const B = 128;
+  const x = Float32Array.from({ length: B * 100 }, (_, i) => 0.2 * Math.sin(i / 10));
+  native.params(DEFAULTS);
+  native.configure(48000, B);
+  native.loadModel(readFileSync(NAM, 'utf8'));
+  native.params({ bypass: true });
+  assert.deepEqual(render(x, B), x, 'bypass is the dry signal');
+  native.params({ channel: 1 });
+  assert.ok(render(x, B).every((v) => v === 0), 'input 2 is silent');
+  native.params({ channel: 99 });
+  render(x, B); // out of range: clamped, no crash
+  native.params({ channel: 0, monitor: false });
+  assert.ok(render(x, B).every((v) => v === 0), 'monitor off is silent');
+  native.params(DEFAULTS);
+  for (const bad of ['', 'not json', '{}', '{"architecture":"Nope","config":{},"weights":[]}']) assert.equal(native.loadModel(bad), false);
+  assert.deepEqual(render(x, B), x, 'no model: dry');
+  assert.throws(() => native.open({ device: 'no such device', outChannel: 0, blockSize: 128 }), /Couldn't open/);
 });

@@ -82,6 +82,9 @@ struct Peer {
 
 class Room {
 public:
+  /** The room the engine's audio callback plays and feeds (set once, by JS). */
+  static inline std::atomic<Room *> attached{nullptr};
+
   Room();
   ~Room();
   /** Connects and joins; calling again while running re-applies rate/block (and reconnects if the group changed). */

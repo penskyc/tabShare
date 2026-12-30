@@ -7,11 +7,11 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const ADDON = new URL('./build/Release/tabshare_vst.node', import.meta.url);
+const ADDON = new URL('./build/Release/tabshare_engine.node', import.meta.url);
 const rms = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
 
 test('list, load, process and save state of installed VST3s', { skip: !existsSync(ADDON) && 'addon not built' }, async () => {
-  const vst = require(fileURLToPath(ADDON));
+  const { vst } = require(fileURLToPath(ADDON));
   vst.init(() => {}, fileURLToPath(new URL('./build/Release/tabshare_plugin_host', import.meta.url))); // host: macOS only
   const all = vst.list();
   assert.ok(all.length > 0, 'found VST3 bundles');
